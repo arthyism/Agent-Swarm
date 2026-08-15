@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 #include <grpcpp/grpcpp.h>
+#include <rocksdb/iterator.h>
 #include "agent_swarm.grpc.pb.h"
 #include "db_utils.h"
 #include "hnsw_utils.h"
@@ -29,6 +30,8 @@ public:
         if (!db_) {
             throw std::runtime_error("Failed to initialize database");
         }
+
+        rebuildIndex();
         std::cout << "Server initialized with db=" << db_path 
                   << ", dim=" << dim << std::endl;
     }
@@ -113,6 +116,28 @@ public:
 private:
     std::unique_ptr<rocksdb::DB> db_;
     HNSWIndex hnsw_;
+
+    void rebuildIndex() {
+        int restored = 0;
+        std::unique_ptr<rocksdb::Iterator> iterator(
+            db_->NewIterator(rocksdb::ReadOptions()));
+
+        for (iterator->SeekToFirst(); iterator->Valid(); iterator->Next()) {
+            const std::string key = iterator->key().ToString();
+            LogData data = deserialize_data(iterator->value().ToString());
+            hnsw_.addPoint(key, stringToVector(data.embedding));
+            ++restored;
+        }
+
+        if (!iterator->status().ok()) {
+            throw std::runtime_error(
+                "Failed to scan RocksDB while rebuilding HNSW: " +
+                iterator->status().ToString());
+        }
+
+        std::cout << "Rebuilt HNSW index with " << restored
+                  << " records from RocksDB" << std::endl;
+    }
 
     std::string vectorToString(const std::vector<float>& vec) {
         std::string result;
