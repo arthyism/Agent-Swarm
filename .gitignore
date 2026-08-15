@@ -1,3 +1,5 @@
 /hnswlib
 /db/testdb
 /CLAUDE.md
+**/__pycache__/
+*.py[cod]
